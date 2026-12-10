@@ -1,0 +1,29 @@
+Info: *******************************************************************
+Info: Running Quartus Prime Assembler
+    Info: Version 25.1.0 Build 129 03/26/2025 Patches 0.36 SC Pro Edition
+    Info: Copyright (C) 2025  Altera Corporation. All rights reserved.
+    Info: Your use of Altera Corporation's design tools, logic functions 
+    Info: and other software and tools, and any partner logic 
+    Info: functions, and any output files from any of the foregoing 
+    Info: (including device programming or simulation files), and any 
+    Info: associated documentation or information are expressly subject 
+    Info: to the terms and conditions of the Altera Program License 
+    Info: Subscription Agreement, the Altera Quartus Prime License Agreement,
+    Info: the Altera IP License Agreement, or other applicable license
+    Info: agreement, including, without limitation, that your use is for
+    Info: the sole purpose of programming logic devices manufactured by
+    Info: Altera and sold by Altera or its authorized distributors.  Please
+    Info: refer to the Altera Software License Subscription Agreements 
+    Info: on the Quartus Prime software download page.
+    Info: Processing started: Wed Dec  9 13:44:04 2026
+    Info: System process ID: 537904
+Info: Command: quartus_asm Catapult_v3_PCIE1_DDR4 -c Catapult_v3_PCIE1_DDR4
+Info (16677): Loading final database.
+Info (16734): Loading "final" snapshot for partition "root_partition".
+Info (16678): Successfully loaded final database: elapsed time is 00:00:08.
+Warning (20536): Programming file generation feature has been removed from the compilation flow and the corresponding legacy settings in the Intel Quartus Prime Setting File (.qsf) have been ignored: USE_CONFIGURATION_DEVICE. Use Programmer File Generator or Convert Programming File tool to generate a programming file.
+Info: Quartus Prime Assembler was successful. 0 errors, 1 warning
+    Info: Peak virtual memory: 7299 megabytes
+    Info: Processing ended: Wed Dec  9 13:44:58 2026
+    Info: Elapsed time: 00:00:54
+    Info: System process ID: 537904

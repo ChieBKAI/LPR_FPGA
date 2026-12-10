@@ -1,0 +1,611 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage{fontspec}
+\setmainfont{Lato-Regular.ttf}[Path=/usr/share/fonts/truetype/lato/,BoldFont=Lato-Bold.ttf,ItalicFont=Lato-Italic.ttf,BoldItalicFont=Lato-BoldItalic.ttf]
+\setsansfont{Lato-Regular.ttf}[Path=/usr/share/fonts/truetype/lato/,BoldFont=Lato-Bold.ttf,ItalicFont=Lato-Italic.ttf,BoldItalicFont=Lato-BoldItalic.ttf]
+\setmonofont{VeraMono.ttf}[Path=/usr/share/fonts/truetype/ttf-bitstream-vera/,Scale=0.88]
+\usepackage{polyglossia}
+\setdefaultlanguage{vietnamese}
+\usepackage[a4paper,margin=22mm,headheight=15pt]{geometry}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb,siunitx}
+\usepackage{graphicx}
+\usepackage{booktabs,longtable,tabularx,array}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,calc}
+\usepackage{caption}
+\usepackage[section]{placeins}
+\usepackage{titlesec}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[hidelinks,pdfauthor={System designer},pdftitle={Thiết kế và đánh giá bộ phát hiện biển số 640x640 trên Catapult V3}]{hyperref}
+\usepackage{bookmark}
+\usepackage{listings}
+\definecolor{navy}{HTML}{17324D}
+\definecolor{teal}{HTML}{167D8D}
+\definecolor{pale}{HTML}{EAF2F5}
+\definecolor{amber}{HTML}{B96B00}
+\sisetup{detect-all,group-separator={,},group-minimum-digits=4}
+\setlength{\parskip}{0.18em}
+\setlength{\parindent}{1.25em}
+\setlength{\emergencystretch}{2em}
+\setlist{nosep,leftmargin=2em}
+\titleformat{\section}
+  {\normalfont\Large\bfseries\color{navy}}
+  {\thesection.}{0.65em}{}
+\titlespacing*{\section}{0pt}{2.6ex plus .5ex minus .2ex}{1.2ex}
+\titleformat{\subsection}
+  {\normalfont\large\bfseries\color{navy}}
+  {\thesubsection}{0.7em}{}
+\titlespacing*{\subsection}{0pt}{1.8ex plus .3ex minus .2ex}{0.65ex}
+\titleformat{\subsubsection}
+  {\normalfont\normalsize\bfseries\color{teal}}
+  {\thesubsubsection}{0.7em}{}
+\titlespacing*{\subsubsection}{0pt}{1.2ex plus .2ex}{0.4ex}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\nouppercase{\leftmark}}
+\fancyhead[R]{\small Phát hiện biển số · Catapult V3}
+\fancyfoot[C]{\thepage}
+\renewcommand{\sectionmark}[1]{\markboth{\thesection\enspace #1}{}}
+\renewcommand{\headrulewidth}{0.35pt}
+\hypersetup{colorlinks=true,linkcolor=navy,citecolor=teal,urlcolor=teal}
+\captionsetup{font=small,labelfont=bf,skip=6pt}
+\renewcommand{\arraystretch}{1.12}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single,backgroundcolor=\color{pale},columns=fullflexible}
+\newcommand{\fpga}{FPGA}
+\newcommand{\IoU}{IoU}
+
+\begin{document}
+\pagenumbering{arabic}
+\begin{center}
+{\LARGE\bfseries\color{navy} Thiết kế và đánh giá bộ phát hiện biển số xe}\par
+\vspace{5pt}
+{\large Suy luận RGB 640×640 trên Catapult V3}\par
+\vspace{6pt}
+{\normalsize Thiết kế hệ thống và triển khai FPGA}\par
+\vspace{4pt}
+{\small Người thiết kế hệ thống · 9 tháng 12 năm 2026}\par
+\vspace{7pt}
+{\color{teal}\rule{\textwidth}{0.8pt}}
+\end{center}
+
+\section*{Tóm tắt}
+Tài liệu mô tả thiết kế, tích hợp và đo đạc bộ phát hiện biển số trên Catapult V3. Bản phát hành nhận tensor RGB 640×640, dùng graph tám convolution với hai anchor, lượng tử hóa INT8, 128 lane ở 100 MHz và hậu xử lý trên host. Tôi trình bày lựa chọn kiến trúc, bố trí tensor/ROM, giao thức PCIe và Avalon, datapath MAC, flow kiểm chứng và các lỗi đã khắc phục trong quá trình đưa model lên board.
+
+Trên clip 3.598 frame ở 1920×1080, pipeline xử lý toàn bộ clip, tạo 10.793 box ở 3.440 frame và đo được 8,7409 FPS end-to-end. Cycle counter đo 2.309.248 chu kỳ/frame, tương đương 43,30 FPS lõi ở 100 MHz. Trên test mosaic 16 biển, precision là 92,39\% và recall là 86,98\% tại IoU 0,50. Mapping uncached cho kết quả head khớp 19.200/19.200 byte với vector chuẩn.
+
+\noindent\textbf{Từ khóa—} phát hiện biển số, Arria 10, Catapult V3, lượng tử hóa INT8, PCIe BAR4, Avalon, precision, recall.
+\vspace{8pt}
+
+\section{Bối cảnh và cấu hình triển khai}
+\subsection{Bài toán}
+Biển số thường chiếm diện tích nhỏ trong ảnh camera giao thông. Bài toán vì vậy có hai phần gắn chặt với nhau: mạng phải giữ đủ thông tin không gian cho vật thể nhỏ, và hệ thống phải đưa dữ liệu qua giao tiếp host--card đủ nhanh để không làm mất lợi ích của lõi tính toán. Tôi chọn đầu vào hình vuông RGB 640×640, letterbox khung hình gốc để không làm méo tỷ lệ xe, một lớp dự đoán stride 16 và giới hạn 16 box sau NMS. Lớp phát hiện đơn giữ thiết kế gọn, nhưng đòi hỏi vật thể phải còn đủ điểm ảnh sau resize.
+
+FPS toàn pipeline gồm decode, tiền xử lý, upload PCIe, suy luận, đọc kết quả và encode video \cite{opencv,ffmpeg}. Bảng~\ref{tab:req} ghi cấu hình cùng kết quả đo hiện tại; tốc độ lõi FPGA được báo riêng với tốc độ toàn pipeline.
+\begin{table}[ht]
+\centering
+\caption{Cấu hình và kết quả đo hiện tại.}
+\label{tab:req}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{4.0cm} X >{\raggedright\arraybackslash}p{4.4cm}}
+\toprule
+Hạng mục & Cấu hình & Kết quả đo hiện tại\\
+\midrule
+Kích thước input & 640×640×3 RGB & Chạy trên board thật\\
+Detection & Tối đa 16 box sau NMS & Clip quan sát tối đa 10 box\\
+Throughput toàn pipeline & Clip 1080p, 3.598 frame & 8,74 FPS\\
+Precision / recall & IoU 0,50, confidence 0,43 & Báo riêng theo tập dữ liệu\\
+Throughput lõi FPGA & 100 MHz & 43,30 FPS theo bộ đếm chu kỳ\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Phạm vi công việc}
+Tôi đảm nhiệm luồng xuyên suốt từ huấn luyện checkpoint, export graph và ROM, tích hợp RTL với shell Catapult, tạo SOF, nạp JTAG, reboot host, kiểm tra PCIe BAR4, chạy video và kiểm tra tọa độ. Phạm vi này cho phép đối chiếu cấu hình model, dữ liệu triển khai và kết quả chạy video trên board.
+
+\subsection{Tiêu chí đúng đắn}
+Tôi xem một lần chạy là bằng chứng hợp lệ khi đồng thời thỏa các điều kiện sau. Bundle runtime và weights nhúng trong bitstream có cùng hash. CSR signature tại BAR4 trả giá trị \texttt{0x4c505234}. Tất cả tensor output có đúng số byte dự kiến. Output vector chuẩn khớp bit-exact với mô phỏng. Với video, tọa độ và confidence phải thay đổi phù hợp frame thay vì lặp bất biến. Cuối cùng, FPS toàn pipeline phải được báo từ số frame thực tế và wall time.
+
+\section{Nền tảng và lựa chọn mô hình}
+\subsection{Phân rã bài toán và ranh giới phần cứng--phần mềm}
+Tôi chia hệ thống thành ba miền thực thi. Host Linux đọc frame, đổi BGR sang RGB, letterbox, ánh xạ pixel sang INT8 và upload tensor vào BAR4. Logic Catapult V3 thực hiện tám phép convolution theo lịch operator, dùng RAM on-chip dual-port 2 MiB làm vùng tensor và activation trung gian và trả detection head INT8. Host đọc head, giải mã box, áp confidence threshold và non-maximum suppression (NMS), rồi vẽ kết quả và encode video. Cách phân chia giữ phép MAC trong FPGA, trong khi các phép biến đổi có nhánh và đầu ra biến độ dài được xử lý trên CPU.
+
+Với kích thước nguồn $(W_s,H_s)$ và kích thước đích $(W_m,H_m)$, runner tính hình học letterbox theo
+\begin{equation}
+  s=\min\!\left(\frac{W_m}{W_s},\frac{H_m}{H_s}\right),\qquad
+  (W_r,H_r)=\bigl(\max(1,\operatorname{round}(sW_s)),\max(1,\operatorname{round}(sH_s))\bigr).
+\end{equation}
+Runner đặt góc trên trái của ảnh resize tại $(\lfloor(W_m-W_r)/2\rfloor,\lfloor(H_m-H_r)/2\rfloor)$ trên canvas có giá trị nền 114. Với clip Full HD, ảnh resize có kích thước $640\times360$, với 140 hàng đệm ở trên và 140 hàng ở dưới. Runner đổi thứ tự kênh BGR sang RGB và lưu lần lượt ba mặt phẳng kênh, mỗi mặt phẳng theo thứ tự hàng.
+
+Với giá trị pixel RGB nguyên $p\in[0,255]$, runner tạo mã đầu vào $q=\operatorname{rint}(127p/255)$. Vì vậy input dùng các mã không âm trong khoảng 0–127, còn tensor activation bên trong được lượng tử hóa có dấu INT8. Pixel padding 114 đi qua cùng ánh xạ như pixel ảnh. Quy tắc này được áp dụng sau resize và đổi thứ tự kênh, giúp tensor host khớp quy ước đầu vào của bundle.
+
+\subsection{Cấu hình graph và kích thước tensor}
+Model phát hành gồm bảy convolution đặc trưng và một convolution detection head. Hai lần giảm kích thước đưa input 640×640 về lưới 40×40. Bảng~\ref{tab:layers} lấy kernel, stride và padding từ cấu hình operator, cùng shape đầu ra từ tensor table của bundle INT8 \cite{release}.
+\begin{table}[ht]
+\centering
+\caption{Graph convolution và tensor đầu ra trong bundle INT8.}
+\label{tab:layers}
+\small
+\renewcommand{\arraystretch}{1.12}
+\begin{tabularx}{\textwidth}{@{}ccccccrY@{}}
+\toprule
+Op & Kernel & Stride & Pad & Kênh vào→ra & $H\times W$ & Số byte & Chức năng\\
+\midrule
+0 & 8×8 & 8 & 0 & 3→16 & 80×80 & 102.400 & Tạo đặc trưng mức thô\\
+1 & 3×3 & 1 & 1 & 16→24 & 80×80 & 153.600 & Giữ độ phân giải\\
+2 & 3×3 & 2 & 1 & 24→32 & 40×40 & 51.200 & Giảm độ phân giải\\
+3 & 1×1 & 1 & 0 & 32→16 & 40×40 & 25.600 & Tổ hợp kênh\\
+4 & 3×3 & 1 & 1 & 16→32 & 40×40 & 51.200 & Trích đặc trưng lân cận\\
+5 & 1×1 & 1 & 0 & 32→16 & 40×40 & 25.600 & Tổ hợp kênh\\
+6 & 3×3 & 1 & 1 & 16→40 & 40×40 & 64.000 & Tạo đặc trưng cho head\\
+7 & 1×1 & 1 & 0 & 40→12 & 40×40 & 19.200 & Hai anchor, mỗi anchor sáu trường\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Một output convolution được tạo từ tổng có bias trên channel vào và cửa sổ kernel \cite{lecun1998}. Với channel đầu ra $o$ và tọa độ $y,x$, accumulator là
+\begin{equation}
+a_{o,y,x}=b_o+\sum_{c=0}^{C_i-1}\sum_{u=0}^{K_h-1}\sum_{v=0}^{K_w-1}
+w_{o,c,u,v}\,x_{c,ys_h+u-p_h,xs_w+v-p_w}.
+\end{equation}
+Stride và padding được đọc từ cấu hình operator. Mẫu ngoài vùng input có giá trị zero. Với bố trí NCHW và batch bằng một, byte tại kênh $c$, hàng $y$, cột $x$ có chỉ số $(cH+y)W+x$ tính từ đầu tensor. Engine xuất chỉ số này cùng byte kết quả, cho phép xử lý song song hai cột rồi ghi đúng vị trí trong từng mặt phẳng kênh.
+
+Kernel $8\times8$ với stride 8 tạo lưới $80\times80$ ngay ở lớp đầu. Conv~1 giữ lưới này để kết hợp thông tin lân cận trước khi Conv~2 giảm xuống $40\times40$. Kể từ đó, các lớp $1\times1$ kết hợp kênh tại từng cell, còn các lớp $3\times3$ mở rộng vùng quan sát. Số hạng tích lũy theo shape là $H_oW_oC_oC_iK_hK_w$ cho mỗi lớp, tính cả các vị trí đệm trong cửa sổ kernel. Tổng graph có 71.833.600 số hạng theo cách đếm này, trong đó hai lớp đầu chiếm 41.779.200. Đây là phép đếm cấu trúc graph. Thời gian thực thi lấy từ bộ đếm chu kỳ trên board.
+
+Input RGB có 1.228.800 byte. Detection head có shape $[1,12,40,40]$, chia thành hai nhóm anchor với sáu trường $(t_x,t_y,t_w,t_h,t_o,t_c)$. Anchor theo đơn vị cell là $(2{,}5,1{,}125)$ và $(8{,}125,3)$, tương ứng kích thước cơ sở $40\times18$ và $130\times48$ pixel trên canvas với stride 16. Với cell $(g_x,g_y)$, decoder dùng
+\begin{align}
+(x,y)&=\bigl(2\sigma(t_{x,y})+(g_x,g_y)-0{,}5\bigr)\,16,\\
+(w,h)&=\bigl(2\sigma(t_{w,h})\bigr)^2\,(a_w,a_h)\,16,\\
+q&=\sigma(t_o)\,\sigma(t_c).
+\end{align}
+Candidate confidence lớn hơn 0,43 được sắp giảm dần, NMS loại box có IoU trên 0,45 và trả tối đa 16 box \cite{yolov5,neubeck2006}. Box sau NMS được bỏ padding, đổi về kích thước frame nguồn và clip vào biên ảnh.
+
+Tensor descriptor lưu shape, kích thước byte và offset của từng tensor. Operator schedule tham chiếu descriptor để xác định vùng đọc và ghi. Script chuẩn bị board kiểm tra tổng footprint nằm trong 2 MiB và các tensor đầu vào của convolution căn hàng 32 byte. Với cấu hình này, input bắt đầu từ offset 0 và head bắt đầu từ offset 1.702.400. Sau khi bỏ padding $(p_x,p_y)$, host nhân các tọa độ theo trục $x$ và $y$ lần lượt với $W_s/W_r$ và $H_s/H_r$, trong đó $W_r,H_r$ là kích thước ảnh resize sau làm tròn. Host giới hạn tọa độ theo biên ảnh, làm tròn và loại box có chiều rộng hoặc chiều cao bằng 0.
+
+\subsubsection{Đọc head theo objectness}
+Head chứa 3.200 vị trí dự đoán. Runner RGB đọc trước hai mặt phẳng objectness, tổng cộng 3.200 byte dữ liệu tensor. Với ngưỡng confidence $\tau$, vị trí có $\sigma(t_o)\leq \tau$ có thể bị loại ngay vì $\sigma(t_c)\leq 1$. Những vị trí còn lại được đọc năm trường còn lại qua MMIO theo word 32 bit. Runner tái sử dụng mỗi word trong cache phần mềm nếu nhiều trường truy cập cùng word, sau đó tính score đầy đủ để lọc và chạy NMS. Dung lượng head trong RAM vẫn là 19.200 byte, còn lượng đọc của đường video phụ thuộc số candidate qua ngưỡng objectness. Phép kiểm byte chuẩn đọc toàn bộ head.
+
+\subsection{Lượng tử hóa số nguyên}
+Weights, activation và tensor output dùng signed INT8. Bias là signed INT32. Bundle lưu multiplier Q31 và shift riêng theo channel output \cite{jacob2018}. Sau MAC, engine cộng bias, nhân multiplier, dịch phải, làm tròn ties-to-even và bão hòa về mã 8-bit. Scale tensor của từng lớp nằm trong tensor table và được dùng khi giải mã head trên host.
+
+Gọi $a$ là tổng đã cộng bias, $M_o$ và $s_o$ là multiplier nguyên và shift của kênh $o$. Phép lượng tử hóa trước activation trong RTL tương ứng với
+\begin{equation}
+  q_o=\operatorname{clip}_{[-127,127]}
+  \left(\operatorname{rint}_{\mathrm{even}}\left(
+  \frac{a M_o}{2^{31-s_o}}\right)\right).
+\end{equation}
+RTL so phần dư của tích tuyệt đối với nửa đơn vị sau dịch. Khi phần dư bằng nửa đơn vị, mạch tăng thương nếu thương đang lẻ, rồi khôi phục dấu. Với operator bật SiLU, mã $q_o+127$ chọn một trong 255 phần tử tính từ base LUT của operator. Với head, runner nhân mã đã đọc với scale $0{,}1517568$ trước khi giải mã sigmoid.
+
+SiLU được triển khai bằng lookup table (LUT) trong ROM. Operator configuration bật hoặc tắt SiLU theo từng convolution. Các feature convolution bật activation theo graph, còn detection head giữ logits để host áp sigmoid. Datapath vì thế dùng LUT cho activation còn phần giải mã detection chạy trên CPU.
+
+Export tạo cùng lúc weights, bias, multiplier, shift, SiLU LUT, tensor descriptor, operator configuration, dispatch schedule và runtime configuration. Công cụ đóng gói parallel weights theo nhóm 128 channel. Mỗi từ ROM có 128 mã INT8 cho cùng kernel term. Lane đệm ở nhóm cuối được điền zero. Vector input/expected xác nhận thứ tự output giữa exporter, RTL và host.
+
+Các tham số và schedule được đóng gói từ cùng checkpoint để thứ tự weight, channel và tensor nhất quán giữa host và phần cứng. Giá trị tích lũy có độ rộng 32 bit, trong khi phép nhân với multiplier sử dụng giá trị trung gian rộng 64 bit. Mỗi giá trị được lượng tử hóa trở lại trước khi lưu tensor đích. Scale của head trong Bảng~\ref{tab:scales} được host dùng để chuyển mã INT8 về logits trước các phép sigmoid và giải mã box.
+
+\begin{table}[ht]
+\centering
+\caption{Footprint và scale INT8 của các tensor.}
+\label{tab:scales}
+\small
+\begin{tabularx}{\textwidth}{X c r r r}
+\toprule
+Tensor & Shape NCHW & Offset (byte) & Số byte & Scale\\
+\midrule
+RGB & $1\times3\times640\times640$ & 0 & 1.228.800 & 0,007874\\
+Conv 0 & $1\times16\times80\times80$ & 1.228.800 & 102.400 & 0,091383\\
+Conv 1 & $1\times24\times80\times80$ & 1.331.200 & 153.600 & 0,059261\\
+Conv 2 & $1\times32\times40\times40$ & 1.484.800 & 51.200 & 0,033917\\
+Conv 3 & $1\times16\times40\times40$ & 1.536.000 & 25.600 & 0,037904\\
+Conv 4 & $1\times32\times40\times40$ & 1.561.600 & 51.200 & 0,034179\\
+Conv 5 & $1\times16\times40\times40$ & 1.612.800 & 25.600 & 0,034907\\
+Conv 6 & $1\times40\times40\times40$ & 1.638.400 & 64.000 & 0,041309\\
+Detection head & $1\times12\times40\times40$ & 1.702.400 & 19.200 & 0,151757\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Lựa chọn kiến trúc}
+Graph một giai đoạn và datapath INT8 bám theo các hướng triển khai detector một giai đoạn và suy luận số nguyên trên accelerator \cite{yolov5,sze2017}. Các operator nối tiếp theo phụ thuộc tensor. Backend đọc descriptor của tensor nguồn/đích, còn convolution engine tái sử dụng datapath cho các shape khác nhau. Graph 640 RGB được giữ nhất quán qua training, export và board execution. Head 40×40 với hai anchor tạo 3.200 candidate, trong khi vùng head dành cho readback chiếm 19.200 byte. Feature tensor trung gian được ghi/đọc trong tensor RAM trên card qua Avalon; host chỉ upload input và đọc detection head qua BAR4.
+
+\begin{figure}[!ht]
+\centering
+\resizebox{0.96\textwidth}{!}{%
+\begin{tikzpicture}[
+ host/.style={draw=navy,rounded corners,fill=pale,text width=31mm,minimum height=14mm,align=center,font=\small},
+ card/.style={draw=teal,rounded corners,fill=teal!8,text width=35mm,minimum height=14mm,align=center,font=\small},
+ arr/.style={-{Stealth[length=2.2mm]},thick,draw=navy},
+ node distance=7mm and 7mm]
+\node[host] (frame) {Video frame\\1920×1080};
+\node[host,right=of frame] (prep) {Host preprocessing\\letterbox, RGB, INT8};
+\node[card,right=of prep] (ram) {BAR4 tensor window\\2 MiB dual-port RAM};
+\node[card,right=of ram] (engine) {LPR graph engine\\128 lane, 100 MHz};
+\node[host,below=of engine] (decode) {Host decoder\\2 anchors, sigmoid};
+\node[host,below=of decode] (nms) {NMS và overlay\\video output};
+\draw[arr] (frame)--(prep);
+\draw[arr] (prep)--node[above,font=\scriptsize]{PCIe MMIO} (ram);
+\draw[<->,thick,draw=navy] (ram)--node[above,font=\scriptsize]{Avalon read/write} (engine);
+\draw[arr] (ram.south) |- (decode.west);
+\node[font=\scriptsize,align=right,left=5mm of ram.south,yshift=-6mm] {Head qua BAR4};
+\draw[arr] (decode)--(nms);
+\node[draw=teal,dashed,rounded corners,fit=(ram)(engine),inner sep=4mm,
+label={[font=\small\bfseries,text=teal]above:Catapult V3}] {};
+\end{tikzpicture}%
+}
+\caption{Đường xử lý và vùng tensor RAM dùng chung giữa host với graph engine.}
+\label{fig:architecture}
+\end{figure}
+
+\section{Thiết kế phần cứng}
+\subsection{Phân rã RTL}
+RTL tách giao tiếp host, lập lịch graph, điều phối tensor và datapath convolution. Tôi tích hợp PCIe BAR4 và Avalon master với hai cổng của RAM tensor on-chip 2 MiB trong shell Catapult V3 \cite{catapultdma,catapultsmartnic,pcie}. Bảng~\ref{tab:rtl-blocks} ánh xạ vai trò với module trong source release.
+\begin{table}[ht]
+\centering
+\caption{Các khối RTL trong đường suy luận.}
+\label{tab:rtl-blocks}
+\small
+\begin{tabularx}{\textwidth}{@{}llY@{}}
+\toprule
+Khối & Mô-đun & Chức năng\\
+\midrule
+CSR/Avalon master & lpr\_catapult\_avalon & Host register, transaction tensor RAM, cache line, counter và top-level control\\
+Sequencer & lpr\_yolov5n\_op\_sequencer & Phát từng operator và chờ completion\\
+Tensor backend & lpr\_yolov5n\_runtime\_backend & Descriptor, convolution, pooling, map/merge và output handshake\\
+Convolution engine & lpr\_conv\_parallel & Activation preload, MAC song song, requantization và emission\\
+Parameter ROM & Top-level integration & Weights, bias, multiplier, shift, SiLU LUT và metadata\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Host kích hoạt start qua CSR. Sequencer có các pha IDLE, ISSUE và WAIT. ISSUE giữ mô tả operator cho đến khi backend sẵn sàng; WAIT giữ operator hiện thời đến khi backend báo hoàn tất operator. Sau đó sequencer tăng ID và phát lệnh kế tiếp. Backend kiểm opcode, số tensor nguồn, tensor ID và header runtime configuration trước khi nhận lệnh. Khi operator cuối hoàn tất, sequencer đặt done cho host.
+
+Với lịch trong bundle này, cả tám operator đều là convolution và mỗi operator tiêu thụ tensor đầu ra của operator trước. Phần cấu hình gồm channel vào/ra, kernel, stride, padding, offset parameter và định danh tensor. Backend lấy descriptor để xác định địa chỉ tensor trước khi khởi chạy engine. Cơ chế completion theo từng operator đảm bảo tensor đích đã được ghi trước khi operator kế tiếp đọc tensor đó.
+
+Convolution engine có sáu trạng thái IDLE, PRELOAD, WINDOW, MAC, DRAIN và EMIT. IDLE chụp cấu hình. PRELOAD nạp activation vào RAM. WINDOW khởi tạo tọa độ, kernel và accumulator. MAC phát địa chỉ activation/weights, pipeline phép nhân và tích lũy. DRAIN đợi phép toán cuối rời pipeline. EMIT lượng tử hóa channel rồi giữ valid đến khi backend chấp nhận output. Handshake ready/valid tách tiến độ datapath khỏi logic ghi tensor.
+
+\begin{table}[ht]
+\centering
+\caption{Các pha điều khiển của convolution engine.}
+\label{tab:conv-fsm}
+\small
+\begin{tabularx}{\textwidth}{l X}
+\toprule
+Pha & Công việc trong datapath\\
+\midrule
+IDLE & Chờ start và chụp cấu hình operator hiện thời.\\
+PRELOAD & Nhận các dòng activation 256-bit từ Avalon và ghi vào activation SRAM.\\
+WINDOW & Khởi tạo vị trí output, chỉ số kernel và accumulator cho nhóm channel.\\
+MAC & Đọc activation/weight, phát tích signed 16-bit và cộng vào accumulator 32-bit.\\
+DRAIN & Chờ các stage MAC cuối hoàn tất trước khi bắt đầu requantization.\\
+EMIT & Đọc bias/multiplier/shift theo channel, chạy pipeline lượng tử hóa và giữ output theo ready/valid.\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{MAC song song và activation SRAM}
+Mỗi từ ROM weights rộng 1.024 bit, tương ứng 128 hệ số INT8. Một nhịp MAC duy trì hai cửa sổ activation cho hai vị trí ngang kề nhau. 128 lane tạo hai nhóm product signed 16-bit và cộng vào hai bank accumulator signed 32-bit. Vòng channel output tăng theo nhóm 128. Khi số channel cuối nhóm nhỏ hơn 128, chỉ các lane hợp lệ được phát. Hai output ngang dùng chung weights và cửa sổ kernel.
+
+Activation SRAM RGB được tổ chức theo dòng rộng 256 bit, tức 32 byte mỗi dòng. Input 1.228.800 byte tạo 38.400 dòng. PRELOAD ghi dòng nhận từ Avalon; logic đọc chọn byte theo năm bit thấp của địa chỉ. Nhánh RAM byte và input mapping ROM được giữ cho cấu hình activation nhỏ hơn. Cùng backend giao tiếp với hai tổ chức RAM này qua interface convolution.
+
+Mỗi convolution có base weights riêng. Engine lặp qua input channel, kernel y/x và output channel group. Bias và requant parameter được địa chỉ theo output channel. Parameter RAM đồng bộ trả dữ liệu sau một chu kỳ, vì vậy index channel được pipeline cùng bias, multiplier và SiLU address. Đường requantization cộng bias vào accumulator 32-bit, nhân multiplier Q31, xử lý dấu, dịch, làm tròn ties-to-even và clamp về INT8. Pipeline valid sáu stage mang index channel đến lúc ghi mã đã lượng tử hóa.
+
+Hai cổng đọc activation cung cấp mẫu cho hai vị trí ngang. Ở một bước kernel, vị trí thứ hai dùng tọa độ input dịch thêm $s_w$ theo chiều ngang. Kiểm tra biên riêng cho từng vị trí chọn mẫu từ SRAM hoặc giá trị zero. Cả hai vị trí dùng chung một từ weight 1.024 bit, gồm 128 lát 8 bit. Hai dãy tích đi vào hai bank accumulator độc lập như Hình~\ref{fig:mac-datapath}. Bundle có tối đa 40 kênh đầu ra mỗi lớp, nên mỗi lớp dùng một nhóm weight và EMIT chỉ ghi các kênh thuộc shape của operator. Khi chỉ còn một cột tại cuối hàng, engine phát một vị trí.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[
+ block/.style={draw=navy,fill=pale,rounded corners=2pt,minimum height=9mm,
+   text width=31mm,align=center,font=\small},
+ link/.style={-{Stealth[length=1.9mm]},semithick,draw=navy},
+ node distance=7mm and 8mm]
+\node[block] (ram) {Activation SRAM\\hai cổng đọc};
+\node[block,right=of ram] (rom) {ROM trọng số\\128 mã INT8};
+\node[block,below=of ram] (mac0) {MAC tại $(y,x)$\\128 accumulator};
+\node[block,below=of rom] (mac1) {MAC tại $(y,x+1)$\\128 accumulator};
+\node[block,below=of mac0,xshift=20mm] (rq) {Bias, Q31, SiLU\\chọn theo kênh};
+\node[block,right=of rq] (wr) {Byte INT8 và\\chỉ số NCHW};
+\draw[link] (ram) -- (mac0);
+\draw[link] (ram.east) -- ++(2mm,0) |- ([yshift=2mm]mac1.west);
+\draw[link] (rom) -- (mac1);
+\draw[link] (rom.west) -- ++(-2mm,0) |- ([yshift=1mm]mac0.east);
+\draw[link] (mac0.south) |- (rq.west);
+\draw[link] (mac1.south) |- (rq.north);
+\draw[link] (rq) -- (wr);
+\end{tikzpicture}
+\caption{Hai vị trí ngang dùng chung trọng số. Đường lượng tử hóa phát từng kênh từ bank accumulator hiện tại.}
+\label{fig:mac-datapath}
+\end{figure}
+
+\subsection{Bản đồ địa chỉ và giao dịch Avalon}
+Host truy cập CSR và tensor window qua BAR4. Backend dùng local byte offset từ tensor descriptor. Avalon wrapper cộng local offset với tensor base để truy cập RAM on-chip. Cổng Avalon của RAM được gán base hệ thống 0x200000000 trong interconnect. Các miền địa chỉ được phân biệt trong Bảng~\ref{tab:memory-map}.
+\begin{table}[ht]
+\centering
+\caption{Bản đồ vùng địa chỉ của tensor RAM và giao diện host.}
+\label{tab:memory-map}
+\small
+\begin{tabularx}{\textwidth}{@{}llp{29mm}Y@{}}
+\toprule
+Miền & Base & Kích thước/độ rộng & Truy cập\\
+\midrule
+BAR4 CSR & BAR4 + 0x00090000 & Thanh ghi 32-bit & Điều khiển và trạng thái host\\
+BAR4 tensor window & BAR4 + 0x00200000 & 2 MiB & Cửa sổ MMIO qua PCIe\\
+Avalon tensor & \texttt{0x200000000} + offset & 2 MiB, beat 256 bit & Cổng RAM phía lõi FPGA\\
+RGB input & Local offset 0 & 1.228.800 byte & Input tensor\\
+Head output & Local offset 1.702.400 & 19.200 byte & Detection logits\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Ở profile RGB, PRELOAD nhận cả dòng 256 bit từ Avalon và ghi trực tiếp vào activation SRAM. Mỗi lệnh đọc yêu cầu một beat 32 byte. Bộ đếm phát lệnh chỉ tăng khi Avalon chấp nhận yêu cầu (\texttt{waitrequest}=0). Bộ đếm nhận chỉ tăng khi \texttt{readdatavalid} báo dữ liệu đến. Hiệu giữa hai bộ đếm giới hạn số yêu cầu đang chờ ở 16. PRELOAD tiếp tục cho đến khi nhận đủ dòng của tensor nguồn. Với cả tám operator, các vùng nguồn cộng lại thành 1.702.400 byte, tương ứng 53.200 beat đọc tensor mỗi lần chạy graph. Đây là số beat tính từ descriptor.
+
+Khi ghi output, mỗi mã INT8 đi kèm chỉ số byte. Master đặt mã vào lane tương ứng trong beat, bật đúng một bit \texttt{byteenable} và tăng write count khi giao dịch được chấp nhận. Byte của các kênh và pixel khác trong cùng beat được giữ nguyên. RTL còn có đường đọc theo byte với cache hai dòng và đọc trước cho profile dùng activation nhỏ. Profile RGB dùng đường preload theo dòng. Word CSR 12–14 cung cấp các bộ đếm lệnh đọc, phản hồi đọc và bước nhận input để theo dõi tiến độ.
+
+Với offset tensor nội bộ $d$ và \texttt{tensor\_base} bằng 0 như trong lượt chạy, host định vị một byte tại \texttt{BAR4 + 0x00200000} $+d$. Master Avalon chọn beat tại \texttt{0x200000000} $+32\lfloor d/32\rfloor$ và lane tại $d\bmod 32$. Theo bảng tensor, byte cuối của head ở offset 1.721.599. Phần còn lại sau head là 375.552 byte trong cửa sổ 2 MiB.
+
+\subsection{CSR và giao thức chạy}
+CSR đánh địa chỉ theo word 32-bit. Register 0 trả signature 0x4c505234; register 1 trả version và feature flags; register 2 báo busy/done/error; register 3 trả operator ID. Register 4 và 5 ghép thành cycle counter 64-bit. Register 6 đếm output write, register 7 trả clock frequency, register 8 giữ tensor base. Nhóm 16–20 thực hiện host read/write tensor RAM qua engine phụ. Ở profile parallel, word 24–31 vận chuyển payload 256-bit.
+
+\begin{table}[ht]
+\centering
+\caption{Nhóm CSR được host runner sử dụng.}
+\label{tab:csr-summary}
+\small
+\begin{tabularx}{\textwidth}{c l X}
+\toprule
+Word & Tín hiệu & Vai trò trong runtime\\
+\midrule
+0–3 & Signature, version, status, operator & Nhận diện bitstream và theo dõi sequencer.\\
+4–5 & Cycle counter & Đọc số chu kỳ 64-bit của inference.\\
+6–8 & Write count, clock, tensor base & Kiểm tra số byte ghi, tần số và base tensor.\\
+16–20 & Host transfer & Chọn địa chỉ, payload, lệnh và trạng thái giao dịch.\\
+24–31 & Wide transfer & Gửi/nhận payload 256-bit trong profile parallel.\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Runner kiểm signature và cờ phiên bản khi mở BAR4. Với mỗi frame, host ghi input vào cửa sổ RAM theo khối tối đa 64 KiB. Trên đường uncached, runner đọc lại word cuối của mỗi khối để đợi các ghi PCIe hoàn tất và đối chiếu word đó với payload. Sau khi ghi xong input, host ghi giá trị 1 vào word CSR 1 để phát lệnh start. Thanh ghi này trả về version và flags khi đọc. Lệnh ghi CSR bật đủ bốn byte enable. Khi nhận start ở trạng thái idle, RTL xóa done, error, cycle count và write count của lượt trước.
+
+Runner đọc word 2 theo vòng lặp, kiểm error ở bit 3 và lấy kết quả khi done ở bit 1 được đặt và busy ở bit 0 đã hạ. Runner ghép word 4–5 thành cycle count, rồi so word 6 với tổng số byte của tám tensor đích (492.800 byte). Nhóm CSR 16–31 hỗ trợ giao dịch RAM gián tiếp. Đường video truy cập tensor trực tiếp qua cửa sổ BAR4.
+
+\subsection{Clock, reset và tích hợp Catapult}
+Lõi LPR ở profile parallel dùng trực tiếp clock 100 MHz từ \texttt{clk\_u59}. Giao diện CSR đi qua bộ chuyển miền đồng hồ Avalon kiểu handshake. Cổng BAR4 của RAM tensor chạy theo clock PCIe HIP, còn cổng Avalon của graph chạy cùng clock lõi LPR. Wrapper dùng hai thanh ghi để nhả reset đồng bộ trong miền LPR. Các tín hiệu calibration của DDR4 thuộc shell đi qua synchronizer riêng ở miền PCIe HIP.
+
+Qsys integration đặt CSR BAR4 và tensor RAM BAR4 2 MiB/256-bit/dual-port. Trong profile RGB, BAR4 tensor window bắt đầu tại offset 0x00200000. Slave thứ hai của cùng RAM nối với LPR Avalon master tại base địa chỉ 0x200000000. Do hai giao diện đi tới cùng storage, host upload tensor vào cửa sổ BAR4 và graph engine đọc chính các byte đó qua Avalon; output head cũng được host lấy từ cùng vùng. Pipeline stage được bật trên PCIe, DMA, interconnect và kết nối bộ nhớ LPR. Flow board gồm JTAG programming, host reboot, kiểm tra BDF/CSR/version/clock, gửi vector chuẩn, so byte output rồi chạy video. Hash SOF và weights được ghi trong provenance.
+
+\subsection{Lập lịch và phép đo tài nguyên}
+Tám operator chạy nối tiếp theo dependency graph. Convolution engine quét output y/x, nhóm output channel, input channel và kernel y/x. Số chu kỳ phụ thuộc shape, kernel, preload/RAM response, drain, requant và handshake output. Cycle counter đếm khi sequencer busy. Ở 100 MHz, 2.309.248 chu kỳ/frame tương đương 23,09248 ms hoặc 43,30 FPS lõi. Pipeline video gồm host preprocessing, PCIe upload vào tensor RAM, FPGA, head readback, box decode và encode đạt 8,7409 FPS trên clip 3.598 frame.
+
+\begin{table}[ht]
+\centering
+\caption{Tài nguyên logic của build board.}
+\label{tab:resources}
+\small
+\begin{tabularx}{\textwidth}{X r r r}
+\toprule
+Tài nguyên & Đã dùng & Tổng & Tỷ lệ\\
+\midrule
+ALM & 48.268 & 427.200 & 11,3\%\\
+Register & 102.899 & -- & --\\
+Block-memory bit & 34.400.412 & 55.562.240 & 61,9\%\\
+M20K & 2.182 & 2.713 & 80,4\%\\
+DSP block & 133 & 1.518 & 8,8\%\\
+PLL & 15 & 112 & 13,4\%\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Dữ liệu và huấn luyện}
+\subsection{Bộ dữ liệu}
+Checkpoint được chọn là core-finetune INT8 p9999 v2. Log huấn luyện cho biết dùng 14.288 ảnh RGB sau lọc trùng trong ba nguồn: CCPD 5.766, Vehicle Registration Plates 6.176 và Taiwan 2.346 \cite{ccpd,ccpd2020repo,vrp,taiwan}. CCPD box được giải mã từ tên ảnh; annotation COCO được đổi sang xyxy \cite{coco}. Dữ liệu train được loại trùng theo SHA-256 với các split held-out.
+
+Các tập Car Plate VOC, Roboflow LPR v4, Vietnam License Plate Segment và hai tập dữ liệu Ấn Độ được đưa vào các lượt fine-tune và bộ đánh giá bổ sung \cite{carplatevoc,roboflowlpr,vnsegments,indianvehicle,indiannumber}.
+
+\begin{table}[ht]
+\centering
+\caption{Nguồn của checkpoint fine-tune được chọn.}
+\label{tab:data}
+\begin{tabular}{lrrr}
+\toprule
+Nguồn & Ảnh train & Ảnh validation & Ảnh test\\
+\midrule
+CCPD2020 & 5.766 & 1.001 & 5.006\\
+VRP / Augmented Startups & 6.176 & 1.765 & 882\\
+Taiwan / TLPRR & 2.346 & 671 & 336\\
+\midrule
+Train sau loại trùng & 14.288 & --- & ---\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Các tập bổ sung được dùng trong đánh giá và checkpoint khác. Roboflow LPR v4 test có 1.019 ảnh; Car Plate VOC và Indian subsets nhỏ hơn. Số lượng ảnh và ground truth lấy từ release JSON của từng tập. Mosaic 4×4 được tạo bằng cách resize 16 ảnh lên canvas, mỗi ảnh đóng góp một ground-truth plate box.
+
+\subsection{Loss và augmentation}
+Cấu hình huấn luyện kết hợp objectness, class BCE và generalized IoU cho box \cite{rezatofighi2019}. Box center được biểu diễn trong cell; width/height mã hóa tương đối anchor. Hard negative mining chọn background có objectness loss cao nhất để model học bỏ pattern dễ nhầm với biển số. Augmentation dùng flip ngang, random gain/offset, mosaic nhiều ảnh và dense mosaic. Một run bổ sung có copy-paste plate crops; checkpoint được chọn ở đây train theo cấu hình core-finetune và log ghi nhận không có crop bổ sung.
+
+Loss train ghi nhận 1,5086 ở epoch 1 và 1,4891 ở epoch 4. Checkpoint được đánh giá bằng bản INT8 trên các tập validation/test và confidence 0,43 được cố định trong release bundle.
+
+\subsection{Lượng tử hóa}
+Post-training export tạo weights INT8 và calibration parameters từ checkpoint. Cấu hình p9999 dùng quantile clip activation 0,9999 để giảm ảnh hưởng outlier lên scale. Sau export, model được đo lại bằng CPU reference vận hành trên chính bundle INT8 thay vì chỉ đánh giá float. Cách làm này đưa sai số lượng tử hóa vào validation. Tên p9999 là cấu hình quantile export, không phải xác suất precision hoặc confidence 99,99\%.
+
+\section{Đánh giá thuật toán}
+\subsection{Định nghĩa metric}
+Với prediction box có confidence lớn hơn threshold, ghép prediction với ground-truth chưa được dùng có IoU cao nhất. Một ghép đúng nếu IoU ≥0,50. Mỗi ground-truth có tối đa một true positive. Prediction chưa ghép là false positive; ground-truth chưa ghép là false negative:
+\[
+\text{Precision}=\frac{TP}{TP+FP},\qquad
+\text{Recall}=\frac{TP}{TP+FN}.
+\]
+Metrics được tính trên từng tập riêng. Cách báo cáo này tránh để dataset lớn che đi lỗi trên miền nhỏ hoặc khác quốc gia.
+
+\subsection{Kết quả quantized}
+Bảng~\ref{tab:test-results} ghi nhận precision và recall của checkpoint trên từng tập dữ liệu. Kết quả khác nhau giữa các miền, trong đó mosaic 16-plate có 92,39\% precision và 86,98\% recall tại IoU 0,50.
+
+\begin{longtable}{lrrrrrr}
+\caption{Kết quả test tại confidence 0,43 và IoU 0,50.}\label{tab:test-results}\\
+\toprule
+Tập & Ảnh & GT & Precision & Recall & FP & FN\\
+\midrule
+\endfirsthead
+\toprule Tập & Ảnh & GT & Precision & Recall & FP & FN\\
+\midrule
+\endhead
+CCPD2020 & 5.006 & 5.006 & 80,93\% & 88,67\% & 1.046 & 567\\
+VRP & 882 & 902 & 78,61\% & 88,80\% & 218 & 101\\
+Taiwan & 336 & 456 & 63,53\% & 72,59\% & 190 & 125\\
+Car Plate VOC & 42 & 46 & 39,53\% & 36,96\% & 26 & 29\\
+Roboflow LPR v4 & 1.019 & 1.048 & 67,37\% & 64,41\% & 327 & 373\\
+Indian vehicle & 18 & 18 & 16,13\% & 27,78\% & 26 & 13\\
+Indian number & 4 & 4 & 0,00\% & 0,00\% & 1 & 4\\
+Mosaic 16 biển & 96 & 1.536 & 92,39\% & 86,98\% & 110 & 200\\
+\bottomrule
+\end{longtable}
+
+CCPD validation có 85,97\% precision và 90,01\% recall tại cấu hình đánh giá này. VRP validation có 77,01\%/87,39\%, Taiwan validation 60,00\%/73,28%, và mosaic validation 86,88\%/84,05\% theo thứ tự precision/recall.
+
+\subsection{Kiểm tra bằng mắt}
+Ảnh dưới đây là một frame từ video đã xử lý trên board, dùng để minh họa đầu ra trực quan của pipeline.
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.98\textwidth]{figures/board-preview.jpg}
+\caption{Frame preview từ lượt chạy trên board.}
+\label{fig:preview}
+\end{figure}
+
+\section{Đánh giá trên phần cứng thật}
+\subsection{Build và provenance}
+Build tích hợp dùng Quartus Prime Pro 25.1, Arria 10 device 10AXF40AA, profile conservative, core parallel và seed 3. SOF được assemble từ final database tại build accuracy-v3. Weight ROM khớp bundle p9999 v2. SHA-256 weights là \texttt{56dc114b\allowbreak ccf67f18\allowbreak c6a437b4\allowbreak a485925c\allowbreak 4f655f7c\allowbreak c7527969\allowbreak 92094a41\allowbreak 3382b66c}. SHA-256 SOF là \texttt{10ed842d\allowbreak ab27e744\allowbreak 110447fe\allowbreak 11210462\allowbreak 9723cea9\allowbreak 620fbaf3\allowbreak d0a159ed\allowbreak 0c2c7daf}.
+
+Fitter hoàn tất placement/routing và tạo database cho cấu hình được dùng trong lượt chạy board. SOF và weights được nhận diện bằng SHA-256 để giữ provenance giữa model và bitstream.
+
+\subsection{Nạp bitstream và enumerate host}
+SOF cấu hình fabric volatile. Sau JTAG programming, PCIe endpoint phải được host enumerate lại. Flow triển khai xác nhận boot ID thay đổi sau reboot, kiểm tra BDF \texttt{0000:01:00.0}, enable PCI function nếu cần, rồi đọc CSR signature tại offset 0x90000 bằng mmap. Signature mong đợi là \texttt{0x4c505234}; version xác nhận parallel profile, tensor window và clock 100 MHz. Một lượt đọc BAR bằng dd trả I/O error vì sysfs resource BAR cần memory mapping MMIO đúng, nên tôi dùng mmap path của runtime. Đây là khác biệt giữa đọc tuần tự file sysfs và truy cập PCIe register.
+
+\subsection{Kiểm chứng vector trên board}
+Output head 12×40×40 có 19.200 byte. Input vector chuẩn p9999 v2 được nạp và infer trên cùng SOF. Ở write-combining, chỉ 2.487 byte khớp vector expected. Sau khi chuyển mapping input sang uncached, toàn bộ 19.200 byte khớp; input đọc lại cũng giống hệt 1.228.800 byte đã ghi. Điều này khoanh vùng lỗi vào đường truyền/cache attribute, không phải mismatch graph hoặc thiếu output write.
+
+Runner ban đầu tự bật write-combining khi tìm thấy shared library catapult\_mmio.so. Với cùng input và SOF, vector đầu ra sai ở chế độ này. Tôi đã thay đổi runtime để dùng mapping uncached và xác nhận lại toàn bộ head output cùng input payload bằng phép so sánh byte.
+
+\subsection{Benchmark clip}
+Clip 1920×1080 có 3.598 frame, playback rate 30000/1001. FPGA xử lý đủ clip bằng checkpoint khớp bitstream. Có 3.440 frame với detection, tổng 10.793 box và tối đa 10 box trong một frame của clip. Wall time 411,629 giây cho 8,7409 FPS end-to-end. Core cycle counter là 2.309.248 chu kỳ/frame ở 100 MHz, tức 23,09248 ms và 43,30 FPS.
+
+\begin{table}[ht]
+\centering
+\caption{Throughput của lượt chạy chính xác trên board.}
+\label{tab:speed}
+\begin{tabularx}{\textwidth}{X r X}
+\toprule
+Chỉ số & Giá trị & Cách hiểu\\
+\midrule
+Toàn pipeline & 8,74 FPS & Decode, preprocess, upload, infer, readback, overlay và encode\\
+Core FPGA & 43,30 FPS & 100 MHz chia 2.309.248 chu kỳ/frame\\
+Frame có detection & 3.440/3.598 & Clip định tính không có ground-truth\\
+Box & 10.793 & NMS giữ tối đa 16; clip này đạt cực đại 10\\
+Input payload & 1.228.800 byte/frame & RGB 640×640 INT8\\
+Output head & 19.200 byte/frame & 12×40×40 INT8\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Runner tiền xử lý frame kế tiếp trong thread pool trong khi FPGA chạy frame hiện tại, đồng thời writer encode frame trước đó. Report ghi preprocessing trung bình 51,93 ms, upload trung bình 88,85 ms và thời gian chờ FPGA trung bình 23,25 ms.
+
+\section{Khó khăn đã khắc phục}
+\subsection{Bitstream không khớp model}
+\textbf{Triệu chứng.} Video cũ có một box cố định ở cùng tọa độ, confidence gần 0,5 xuyên suốt clip.\\
+\textbf{Nguyên nhân.} Hash weights trong SOF \texttt{0d05f152...} khác bundle fine-tune \texttt{56dc114b...}. Host giải mã tensor theo metadata khác nội dung ROM thực trong FPGA.\\
+\textbf{Cách giải quyết.} Gắn bundle manifest với build provenance, so hash weights trước programming, tạo SOF mới từ exact ROM files. Sau reboot, đọc CSR signature/version và chạy vector chuẩn trước full clip. Clip cũ bị loại khỏi kết luận accuracy.
+
+\subsection{Volatile configuration và PCIe enumeration}
+\textbf{Triệu chứng.} Sau JTAG load, BAR trả I/O error hoặc signature không đọc được.\\
+\textbf{Nguyên nhân.} Một lượt trước host chưa reboot sau programming. Fabric mất cấu hình khi host reset/reboot, trong khi PCIe enumeration có thể chưa phản ánh thiết kế mới. Nạp lại không tự đảm bảo OS refresh endpoint đúng cách.\\
+\textbf{Cách giải quyết.} Reboot host sau JTAG, xác nhận boot ID đổi, kiểm tra lspci, enable PCI function và đọc BAR bằng mmap. Chỉ chạy inference sau khi signature, version và clock register hợp lệ.
+
+\subsection{Write-combining làm sai tensor}
+\textbf{Triệu chứng.} Box của video không hợp lý và output tensor không giống vector chuẩn.\\
+\textbf{Nguyên nhân đã xác định qua đối chiếu.} Với cùng input và cùng SOF, write-combining chỉ khớp một phần output, còn uncached khớp toàn bộ output.\\
+\textbf{Cách xử lý và kiểm chứng.} Cấu hình runtime dùng mapping uncached. Vector head khớp 19.200/19.200 byte và input đọc lại khớp 1.228.800/1.228.800 byte.
+
+\section{Thiết kế thí nghiệm và tái lập}
+\subsection{Phân tầng kiểm chứng}
+Luồng kiểm chứng chia thành bốn tầng. Tầng model đo quantized checkpoint trên validation/test. Tầng RTL dùng vector input và expected output để kiểm tra export. Tầng board kiểm signature, completion counter và exact head output. Tầng video chạy full clip, ghi per-frame detections và wall time. Mỗi tầng ghi lại một loại bằng chứng từ model đến lượt chạy video trên board.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[
+ layer/.style={draw=navy,rounded corners,fill=pale,text width=9.2cm,minimum height=13mm,align=left,inner sep=3mm},
+ node distance=5mm]
+\node[layer] (l1) {1. Quantized model validation\\Output: precision/recall theo domain và dense-16 stress test};
+\node[layer,below=of l1] (l2) {2. RTL / golden vector\\Output: từng giá trị và byte count của output tensor};
+\node[layer,below=of l2] (l3) {3. Board smoke test\\Output: BAR4 signature, operation status và bit-exact output};
+\node[layer,below=of l3] (l4) {4. Full-video run\\Output: annotated MP4, per-frame JSONL và end-to-end FPS};
+\draw[-{Stealth},thick,teal] (l1)--(l2); \draw[-{Stealth},thick,teal] (l2)--(l3); \draw[-{Stealth},thick,teal] (l3)--(l4);
+\end{tikzpicture}
+\caption{Các tầng bằng chứng được dùng trong luồng release.}
+\label{fig:verification}
+\end{figure}
+
+\subsection{Artifacts và khả năng tái lập}
+Thư mục phát hành lưu SOF và SHA-256, ROM/runtime bundle và SHA-256, checkpoint float, source RTL, host runner, validation, programmer log, hardware report, preview và box từng frame. Video H.264 đầy đủ khoảng 395 MB được giữ ngoài gói Git để giảm kích thước repository; README ghi đường dẫn trong workspace gốc. Người clone Git có metric theo từng dataset, preview và detections từng frame nhưng không tự có full MP4.
+
+\subsection{Triển khai}
+README mô tả xác minh checksum, programming bằng Quartus, reboot host, tạo Python environment, enable PCI function nếu cần và chạy video runner. Output folder mới giữ riêng artifact của mỗi lần chạy.
+
+\section{Thảo luận}
+\subsection{Điều đã chứng minh}
+Bản release chứng minh detector INT8 RGB 640×640 có thể nạp vào ROM, thực thi graph trên Catapult V3, dùng CSR và tensor window sau reboot, khớp output vector khi dùng uncached mapping và xử lý một clip đầy đủ. Core đạt 43,30 FPS theo counter. Đây là baseline phần cứng có artifact và report.
+
+\subsection{Ý nghĩa của best-known checkpoint}
+Checkpoint core-finetune p9999 v2 có test dense-16 precision 92,39\% và recall 86,98\%. Checkpoint đã được export, đối chiếu weights, build SOF, chạy trên board và xuất video. Đây là bản có đầy đủ artifact và phép đo triển khai end-to-end.
+
+\section{Kết luận về bản triển khai}
+Tôi đã tích hợp detector INT8 RGB 640×640 với lõi parallel 128 lane trên Catapult V3 và hoàn tất một lượt video phần cứng có weights khớp bitstream. Quá trình tìm lỗi phát hiện pairing model/bitstream sai, thiếu host reboot và dữ liệu bị sai khi dùng write-combining. Tôi xử lý pairing bằng hash verification, khôi phục PCIe sau programming bằng reboot và CSR check, rồi chuyển đường ghi sang uncached sau khi so khớp vector chuẩn.
+
+Kết quả hiện tại là 8,74 FPS end-to-end, 43,30 FPS core, 80,93/88,67 precision/recall trên CCPD test và 92,39/86,98 trên mosaic 16 biển. Lượt uncached xử lý 3.598 frame, tạo 10.793 box ở 3.440 frame. Đây là các số đo của bản phát hành.
+
+\appendix
+\section{Sơ đồ CSR và bộ nhớ}
+\begin{longtable}{clp{9.1cm}}
+\caption{Các thanh ghi host runtime sử dụng.}\label{tab:csr}\\
+\toprule
+Index & Chức năng & Diễn giải\\
+\midrule
+\endfirsthead
+\toprule Index & Chức năng & Diễn giải\\\midrule
+\endhead
+0 & Signature & 0x4c505234\\
+1 & Version/flags & Parallel profile và tensor-window flags\\
+2 & Status & Busy, done, host pending, error\\
+3 & Operator & Op hiện tại của sequencer\\
+4--5 & Cycle counter & 64-bit chu kỳ inference\\
+6 & Write count & Byte output đã ghi\\
+7 & Clock frequency & Hertz, lượt cuối 100.000.000\\
+8 & Tensor base & Base runtime tensor region\\
+16--20 & Host transfer & Address, write data, command/status, read data\\
+24--31 & Wide transfer & Tám word của giao dịch 256-bit\\
+\bottomrule
+\end{longtable}
+
+\section{Tổng hợp kết quả đo hiện tại}
+\begin{table}[ht]
+\centering
+\caption{Các số đo hiện tại của bản phát hành.}
+\label{tab:current-results}
+\begin{tabularx}{\textwidth}{X c X}
+\toprule
+Chỉ số & Cấu hình đo & Kết quả\\
+\midrule
+Input & Tensor RGB [1,3,640,640] & Chạy trên board\\
+Số box/frame & NMS tối đa 16 & Clip quan sát tối đa 10\\
+Core throughput & 100 MHz, 2.309.248 cycles/frame & 43,30 FPS\\
+Pipeline throughput & Clip 3.598 frame & 8,74 FPS\\
+Dense-16 test & IoU 0,50, confidence 0,43 & Precision 92,39\%, recall 86,98\%\\
+Golden output uncached & Head 19.200 byte & Khớp 19.200/19.200 byte\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Nguồn số liệu trong release}
+Báo cáo được biên dịch từ \texttt{thesis.tex} và \texttt{references.bib}. Preview lấy từ board run đã đóng gói. Bảng metric lấy từ \texttt{results/validation/release-validation.json}; throughput và frame count lấy từ \texttt{results/hardware/report.json}. Khi cập nhật model/SOF cần cập nhật số liệu, hash và ngày phát hành.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+\end{document}

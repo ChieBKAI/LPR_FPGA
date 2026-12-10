@@ -1,0 +1,24 @@
+{
+  "status": "FAIL",
+  "project": "/tmp/test02-rgb640-accuracy-v3/dma_reference",
+  "worst_slack_ns": -0.011,
+  "ddr": [
+    {
+      "file": "ep_g3x8_avmm256_integrated_emif_ddr4_a_altera_emif_arch_nf_191_upzg2fq_summary.csv",
+      "rows": 28,
+      "worst_margin_ns": 0.026
+    },
+    {
+      "file": "ep_g3x8_avmm256_integrated_emif_ddr4_b_altera_emif_arch_nf_191_5zcvgpy_summary.csv",
+      "rows": 28,
+      "worst_margin_ns": -0.011
+    }
+  ],
+  "failures": [
+    "Missing or negative multicorner timing slack",
+    "Timing Closure is not Pass",
+    "Double Data Rate (DDR) Summary is not Pass",
+    "Incomplete or failing DDR report: ep_g3x8_avmm256_integrated_emif_ddr4_b_altera_emif_arch_nf_191_5zcvgpy_summary.csv"
+  ],
+  "physical_card_test": "NOT_PERFORMED"
+}

@@ -1,0 +1,33 @@
+{
+  "source": "Catapult V3 FPGA BAR4 tensor RAM",
+  "bdf": "0000:01:00.0",
+  "video": "sample_first_2min.mp4",
+  "source_dimensions": [
+    1920,
+    1080
+  ],
+  "model_input_shape": [
+    1,
+    3,
+    640,
+    640
+  ],
+  "processed_frames": 3598,
+  "frames_with_detections": 3440,
+  "total_boxes": 10793,
+  "playback_fps": "30000/1001",
+  "confidence_threshold": 0.43,
+  "wall_seconds": 411.62925317500003,
+  "video_pipeline_fps": 8.740875368423698,
+  "average_ms": {
+    "preprocess": 51.93479070483534,
+    "upload": 88.85244921873165,
+    "fpga_wait": 23.253961577265567,
+    "readback": 1.5471339004999378,
+    "box_decode": 0.6506401395219362
+  },
+  "required_video_pipeline_fps": 30.0,
+  "passed_video_pipeline_fps": false,
+  "core_fps": 43.30414056870462,
+  "clock_hz": 100000000
+}

@@ -1,0 +1,38 @@
+{
+  "input": {
+    "shape_nchw": [
+      1,
+      3,
+      640,
+      640
+    ],
+    "color": "RGB",
+    "letterbox": true
+  },
+  "detection": {
+    "classes": [
+      "license_plate"
+    ],
+    "strides": [
+      [
+        16,
+        16
+      ]
+    ],
+    "anchors_grid_units": [
+      [
+        [
+          2.5,
+          1.125
+        ],
+        [
+          8.125,
+          3.0
+        ]
+      ]
+    ],
+    "confidence_threshold": 0.43,
+    "nms_iou_threshold": 0.45,
+    "max_detections": 16
+  }
+}

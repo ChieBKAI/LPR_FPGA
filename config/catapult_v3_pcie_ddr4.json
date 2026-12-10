@@ -1,0 +1,79 @@
+{
+  "schema_version": 1,
+  "target": "catapult_v3",
+  "family": "Arria 10",
+  "toolchain": "Quartus Prime Pro",
+  "upstream_quartus_version": "25.1",
+  "reference_project": "Catapult_v3_PCIE1_DDR4",
+  "reference_device": "10AXF40AA",
+  "physical_device_verified": true,
+  "physical_board_variant_verified": true,
+  "pcie": {
+    "generation": 1,
+    "lanes": 8,
+    "reference_clock_hz": 100000000,
+    "hip_core_clock_hz": 125000000,
+    "vendor_id": "1172",
+    "device_id": "e003",
+    "transport": "PCIe BAR4 MMIO"
+  },
+  "ddr4": {
+    "channels": 2,
+    "data_bits_per_channel": 64,
+    "reference_clock_hz": 266666667,
+    "dma_channel_a_base": "0x200000000",
+    "dma_channel_b_base": "0x400000000",
+    "address_source": "upstream Qsys DMA master address spaces; not PCI BAR offsets",
+    "lpr_memory_map_assigned": true,
+    "lpr_tensor_channel": null
+  },
+  "host": {
+    "transport": "Linux PCI sysfs resource4",
+    "csr_bar4_offset": "0x00090000",
+    "postprocessing": "server CPU",
+    "tensor_storage": "On-chip RAM through BAR4 at offset 0x00200000"
+  },
+  "integration": {
+    "status": "hardware_tested",
+    "backend": "lpr_yolov5n_runtime_backend",
+    "backend_addressing": "32-bit local byte offsets; add 64-bit platform base in adapter",
+    "board_programmed": true,
+    "combined_quartus_compile_verified": true,
+    "clock_hz": 100000000,
+    "parallel_lanes": 128,
+    "build_profile": "conservative",
+    "quartus_seed": 3,
+    "model_op_count": 8,
+    "model_input_nchw": [
+      1,
+      3,
+      640,
+      640
+    ],
+    "timing_qualification": "FAIL",
+    "worst_slack_ns": -0.011
+  },
+  "sources": [
+    {
+      "url": "https://github.com/tow3rs/catapult-v3-smartnic-re.git",
+      "branch": "main",
+      "commit": "dc125eab3ea1d2c3e4fa62543868977a0142e019",
+      "path": "third_party/catapult-v3-smartnic-re"
+    },
+    {
+      "url": "https://github.com/superzeldalink/catapult_v3_pcie_ddr4_dma.git",
+      "branch": "master",
+      "commit": "2b382bad63bb4bad6f4d1b6b8acd725a3453aecf",
+      "path": "third_party/catapult_v3_pcie_ddr4_dma"
+    }
+  ],
+  "board_overlay": {
+    "reason": "DMA upstream omits PCIe PERST_N constraints and clk_u59 I/O standard",
+    "evidence_qsf": "third_party/catapult-v3-smartnic-re/Projects/PCIe/PCIe1/Catapult_v3_PCIe1.qsf",
+    "assignments": [
+      "set_instance_assignment -name IO_STANDARD \"1.8 V\" -to pcie1_perstn",
+      "set_location_assignment PIN_AW16 -to pcie1_perstn",
+      "set_instance_assignment -name IO_STANDARD \"1.8 V\" -to clk_u59"
+    ]
+  }
+}

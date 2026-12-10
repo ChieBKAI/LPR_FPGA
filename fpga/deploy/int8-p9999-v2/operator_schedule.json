@@ -1,0 +1,90 @@
+[
+  {
+    "id": 0,
+    "opcode": 1,
+    "name": "conv_0",
+    "sources": [
+      0
+    ],
+    "destination": 1,
+    "conv_index": 0,
+    "silu": true
+  },
+  {
+    "id": 1,
+    "opcode": 1,
+    "name": "conv_1",
+    "sources": [
+      1
+    ],
+    "destination": 2,
+    "conv_index": 1,
+    "silu": true
+  },
+  {
+    "id": 2,
+    "opcode": 1,
+    "name": "conv_2",
+    "sources": [
+      2
+    ],
+    "destination": 3,
+    "conv_index": 2,
+    "silu": true
+  },
+  {
+    "id": 3,
+    "opcode": 1,
+    "name": "conv_3",
+    "sources": [
+      3
+    ],
+    "destination": 4,
+    "conv_index": 3,
+    "silu": true
+  },
+  {
+    "id": 4,
+    "opcode": 1,
+    "name": "conv_4",
+    "sources": [
+      4
+    ],
+    "destination": 5,
+    "conv_index": 4,
+    "silu": true
+  },
+  {
+    "id": 5,
+    "opcode": 1,
+    "name": "conv_5",
+    "sources": [
+      5
+    ],
+    "destination": 6,
+    "conv_index": 5,
+    "silu": true
+  },
+  {
+    "id": 6,
+    "opcode": 1,
+    "name": "conv_6",
+    "sources": [
+      6
+    ],
+    "destination": 7,
+    "conv_index": 6,
+    "silu": true
+  },
+  {
+    "id": 7,
+    "opcode": 1,
+    "name": "detection_head",
+    "sources": [
+      7
+    ],
+    "destination": 8,
+    "conv_index": 7,
+    "silu": false
+  }
+]

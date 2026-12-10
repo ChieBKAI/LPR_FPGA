@@ -1,0 +1,9 @@
+/.venv/
+/build/
+/output/
+/third_party/catapult-v3-smartnic-re/
+/third_party/catapult_v3_pcie_ddr4_dma/
+__pycache__/
+*.pyc
+*.so
+*.mp4
